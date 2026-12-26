@@ -7,12 +7,17 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Check out this project
         uses: actions/checkout@v5
 
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y clang lld unzip
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y clang lld unzip
 
       - name: Download the OpenOrbis toolchain release
         env:
@@ -93,3 +98,75 @@ jobs:
             size_t r = wcsrtombs(dst, src, len, ps);
             if (r == (size_t)-1) {
               const wchar_t *p = *src;
+              size_t out = 0;
+              while (*p && (!dst || out < len)) {
+                if (dst) dst[out] = (*p < 128) ? (char)*p : '?';
+                out++;
+                p++;
+              }
+              if (dst && out < len) dst[out] = '\0';
+              *src = (*p == L'\0') ? NULL : p;
+              return out;
+            }
+            return r;
+          }
+          static inline size_t ps4_mbsnrtowcs(wchar_t *dst, const char **src, size_t nms, size_t len, mbstate_t *ps) {
+            (void)nms;
+            if (!src || !*src) return 0;
+            size_t r = mbsrtowcs(dst, src, len, ps);
+            if (r == (size_t)-1) {
+              const char *p = *src;
+              size_t out = 0;
+              while (*p && (!dst || out < len)) {
+                if (dst) dst[out] = (wchar_t)(unsigned char)*p;
+                out++;
+                p++;
+              }
+              if (dst && out < len) dst[out] = L'\0';
+              *src = (*p == '\0') ? NULL : p;
+              return out;
+            }
+            return r;
+          }
+          #define wcsnrtombs ps4_wcsnrtombs
+          #define mbsnrtowcs ps4_mbsnrtowcs
+          #define isdigit_l(c, l) ((unsigned)((c) - '0') < 10u)
+          #define isalpha_l(c, l) (((unsigned)((c) | 32u) - 'a') < 26u)
+          #define isalnum_l(c, l) (isdigit_l(c, l) || isalpha_l(c, l))
+          #define isxdigit_l(c, l) (isdigit_l(c, l) || (((unsigned)((c) | 32u) - 'a') < 6u))
+          #define isspace_l(c, l) ((c) == ' ' || (unsigned)((c) - '\t') < 5u)
+          #define islower_l(c, l) ((unsigned)((c) - 'a') < 26u)
+          #define isupper_l(c, l) ((unsigned)((c) - 'A') < 26u)
+          #define iscntrl_l(c, l) ((unsigned)(c) < 32u || (c) == 127)
+          #define isprint_l(c, l) ((unsigned)((c) - 32) < 95u)
+          #define isgraph_l(c, l) ((unsigned)((c) - 33) < 94u)
+          #define ispunct_l(c, l) (isgraph_l(c, l) && !isalnum_l(c, l))
+          #define tolower_l(c, l) (isupper_l(c, l) ? ((c) + 32) : (c))
+          #define toupper_l(c, l) (islower_l(c, l) ? ((c) - 32) : (c))
+          #ifdef __cplusplus
+          }
+          #endif
+          EOF
+          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/ps4_compat.h" 2>&1 | tee build.log
+          find . -maxdepth 5 -name "*.pkg" -exec cp -f {} . \; 2>/dev/null || true
+
+      - name: Verify the pkg
+        run: |
+          set -euo pipefail
+          ls -la *.pkg
+          for f in *.pkg; do test -s "$f"; done
+
+      - name: Upload the pkg
+        uses: actions/upload-artifact@v4
+        with:
+          name: jungle-chase-pkg
+          path: "*.pkg"
+          if-no-files-found: error
+
+      - name: Upload the build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
