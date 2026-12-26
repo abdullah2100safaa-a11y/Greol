@@ -17,7 +17,15 @@ jobs:
       - name: Install compiler
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y clang lld unzip
+          sudo apt-get update && sudo apt-get install -y clang lld unzip curl
+          mkdir -p "$RUNNER_TEMP/libssl11"
+          curl -fsSL \
+            https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb \
+            -o "$RUNNER_TEMP/libssl1.1.deb"
+          echo "7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  $RUNNER_TEMP/libssl1.1.deb" | sha256sum -c -
+          dpkg-deb -x "$RUNNER_TEMP/libssl1.1.deb" "$RUNNER_TEMP/libssl11"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libssl11/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" >> "$GITHUB_ENV"
 
       - name: Download the OpenOrbis toolchain release
         env:
@@ -63,15 +71,15 @@ jobs:
           rm -rf game/x64/Debug/*.o
           cat <<'EOF' > /tmp/ps4_compat.h
           #pragma once
+          #define _GNU_SOURCE 1
           #include <stdarg.h>
           #include <stddef.h>
+          #include <ctype.h>
           #include <stdio.h>
           #include <stdlib.h>
+          #include <locale.h>
+          #include <time.h>
           #include <wchar.h>
-          #ifndef _LOCALE_T_DEFINED
-          #define _LOCALE_T_DEFINED
-          typedef void* locale_t;
-          #endif
           #ifdef __cplusplus
           extern "C" {
           #endif
