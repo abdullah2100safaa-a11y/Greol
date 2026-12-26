@@ -86,7 +86,16 @@ jobs:
                   src = guard + "\n\n" + src
               p.write_text(src)
           EOF
-          make 2>&1 | tee build.log
+
+          cat <<'EOF' > /tmp/locale_t_fix.h
+          #ifndef _LOCALE_T_DEFINED
+          #define _LOCALE_T_DEFINED
+          typedef void* locale_t;
+          #endif
+          EOF
+
+          export CXXFLAGS="${CXXFLAGS:-} -D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/locale_t_fix.h"
+          make CXXFLAGS="$CXXFLAGS" 2>&1 | tee build.log
 
       # --- 4. Check the result really exists ---
       - name: Verify the pkg
