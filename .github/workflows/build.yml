@@ -75,7 +75,20 @@ jobs:
         run: |
           set -o pipefail
           rm -rf game/x64/Debug/*.o
-          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1" 2>&1 | tee build.log
+          cat <<'EOF' > /tmp/ps4_compat.h
+          #pragma once
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          #ifndef isascii
+          static inline int ps4_isascii(int c) { return (unsigned)c < 128; }
+          #define isascii(c) ps4_isascii(c)
+          #endif
+          #ifdef __cplusplus
+          }
+          #endif
+          EOF
+          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/ps4_compat.h" 2>&1 | tee build.log
 
       # --- 4. Check the result really exists ---
       - name: Verify the pkg
