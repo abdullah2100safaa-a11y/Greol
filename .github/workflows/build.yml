@@ -49,7 +49,7 @@ jobs:
           need "$TC/bin/linux/create-gp4"
           need "$TC/bin/linux/PkgTool.Core"
           for L in kernel SceVideoOut ScePad SceUserService c c++; do
-            if ! ls "$TC"/lib/lib$L.* >/dev/null 2>&1; then echo "::error::no library stub for -l$L in $TC/lib"; missing=1; fi
+            if ! ls "$TC"/lib/lib$L.* >/dev/null 2>&1; then echo "::error::no library stub for -l$L in$TC/lib"; missing=1; fi
           done
           if [ $missing -ne 0 ]; then echo "--- lib folder ---"; ls "$TC/lib" | head -80; exit 1; fi
           chmod +x "$TC"/bin/linux/* || true
@@ -75,54 +75,12 @@ jobs:
           rm -rf game/x64/Debug/*.o
           cat <<'EOF' > /tmp/ps4_compat.h
           #pragma once
+          #include <stdarg.h>
+          #include <stdio.h>
+          #include <stdlib.h>
           #ifndef _LOCALE_T_DEFINED
           #define _LOCALE_T_DEFINED
           typedef void* locale_t;
           #endif
           #ifdef __cplusplus
-          extern "C" {
-          #endif
-          #ifndef isascii
-          static inline int ps4_isascii(int c) { return (unsigned)c < 128; }
-          #define isascii(c) ps4_isascii(c)
-          #endif
-          #define isdigit_l(c, l) ((unsigned)((c) - '0') < 10u)
-          #define isalpha_l(c, l) (((unsigned)((c) | 32u) - 'a') < 26u)
-          #define isalnum_l(c, l) (isdigit_l(c, l) || isalpha_l(c, l))
-          #define isxdigit_l(c, l) (isdigit_l(c, l) || (((unsigned)((c) | 32u) - 'a') < 6u))
-          #define isspace_l(c, l) ((c) == ' ' || (unsigned)((c) - '\t') < 5u)
-          #define islower_l(c, l) ((unsigned)((c) - 'a') < 26u)
-          #define isupper_l(c, l) ((unsigned)((c) - 'A') < 26u)
-          #define iscntrl_l(c, l) ((unsigned)(c) < 32u || (c) == 127)
-          #define isprint_l(c, l) ((unsigned)((c) - 32) < 95u)
-          #define isgraph_l(c, l) ((unsigned)((c) - 33) < 94u)
-          #define ispunct_l(c, l) (isgraph_l(c, l) && !isalnum_l(c, l))
-          #define tolower_l(c, l) (isupper_l(c, l) ? ((c) + 32) : (c))
-          #define toupper_l(c, l) (islower_l(c, l) ? ((c) - 32) : (c))
-          #ifdef __cplusplus
-          }
-          #endif
-          EOF
-          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/ps4_compat.h" 2>&1 | tee build.log
-
-      - name: Verify the pkg
-        run: |
-          set -euo pipefail
-          ls -la *.pkg || { echo "::error::make finished but no .pkg was produced"; exit 1; }
-          for f in *.pkg; do test -s "$f" || { echo "::error::$f is empty"; exit 1; }; done
-          echo "PKG OK:"; ls -la *.pkg
-
-      - name: Upload the pkg
-        uses: actions/upload-artifact@v4
-        with:
-          name: jungle-chase-pkg
-          path: "*.pkg"
-          if-no-files-found: error
-
-      - name: Upload the build log (always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
-          if-no-files-found: ignore
+          extern "
