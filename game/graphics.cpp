@@ -3,6 +3,11 @@
 #include <stdio.h>
 #include <errno.h>
 #include <ctype.h>
+
+#ifndef isascii
+#define isascii(c) (((unsigned char)(c)) < 128)
+#endif
+
 #include <string>
 
 #include "graphics.h"
@@ -154,7 +159,7 @@ void Scene2D::deallocateVideoMem()
 	this->directMemAllocationSize = 0;
 	
 	// Free the frame buffer array
-	delete this->frameBuffers;
+	delete[] this->frameBuffers;
 	this->frameBuffers = 0;
 }
 
@@ -235,158 +240,4 @@ void Scene2D::DrawPixel(int x, int y, Color color)
 	// Get pixel location based on pitch
 	int pixel = (y * this->width) + x;
 	
-	// Encode to 24-bit color
-	uint32_t encodedColor = 0x80000000 + (color.r << 16) + (color.g << 8) + color.b;
 	
-	// Draw to the frame buffer
-	((uint32_t *)this->frameBuffers[this->activeFrameBufferIdx])[pixel] = encodedColor;
-}
-
-void Scene2D::DrawRectangle(int x, int y, int w, int h, Color color)
-{
-	// Clip to the frame so callers cannot write outside the buffer.
-	if (x < 0) { w += x; x = 0; }
-	if (y < 0) { h += y; y = 0; }
-	if (x + w > this->width) w = this->width - x;
-	if (y + h > this->height) h = this->height - y;
-	if (w <= 0 || h <= 0)
-		return;
-
-	uint32_t encodedColor = 0x80000000 + (color.r << 16) + (color.g << 8) + color.b;
-	uint32_t *fb = (uint32_t *)this->frameBuffers[this->activeFrameBufferIdx];
-
-	for (int yPos = y; yPos < y + h; yPos++)
-	{
-		uint32_t *row = fb + (yPos * this->width) + x;
-		for (int i = 0; i < w; i++)
-			row[i] = encodedColor;
-	}
-}
-
-void Scene2D::BlendPixel(int x, int y, Color color, int a)
-{
-	if (x < 0 || y < 0 || x >= this->width || y >= this->height || a <= 0)
-		return;
-	uint32_t *p = (uint32_t *)this->frameBuffers[this->activeFrameBufferIdx] + y * this->width + x;
-	if (a >= 255)
-	{
-		*p = 0x80000000u | ((uint32_t)color.r << 16) | ((uint32_t)color.g << 8) | color.b;
-		return;
-	}
-	uint32_t d = *p;
-	uint32_t dr = (d >> 16) & 255, dg = (d >> 8) & 255, db = d & 255;
-	uint32_t r = (dr * (255 - a) + color.r * a) / 255, g = (dg * (255 - a) + color.g * a) / 255, b = (db * (255 - a) + color.b * a) / 255;
-	*p = 0x80000000u | (r << 16) | (g << 8) | b;
-}
-
-void Scene2D::BlendRectangle(int x, int y, int w, int h, Color color, int a)
-{
-	if (x < 0) { w += x; x = 0; }
-	if (y < 0) { h += y; y = 0; }
-	if (x + w > this->width) w = this->width - x;
-	if (y + h > this->height) h = this->height - y;
-	if (w <= 0 || h <= 0 || a <= 0)
-		return;
-	if (a >= 255) { DrawRectangle(x, y, w, h, color); return; }
-	uint32_t *fb = (uint32_t *)this->frameBuffers[this->activeFrameBufferIdx];
-	uint32_t ia = 255 - a, cr = color.r * a, cg = color.g * a, cb = color.b * a;
-	for (int yy = y; yy < y + h; yy++)
-	{
-		uint32_t *row = fb + yy * this->width + x;
-		for (int i = 0; i < w; i++)
-		{
-			uint32_t d = row[i];
-			uint32_t r = (((d >> 16) & 255) * ia + cr) / 255, g = (((d >> 8) & 255) * ia + cg) / 255, b = ((d & 255) * ia + cb) / 255;
-			row[i] = 0x80000000u | (r << 16) | (g << 8) | b;
-		}
-	}
-}
-
-void Scene2D::BlitScaled(const uint32_t *src, int sw, int sh, int scale)
-{
-	if (scale < 1 || sw * scale > this->width || sh * scale > this->height)
-		return;
-
-	uint32_t *fb = (uint32_t *)this->frameBuffers[this->activeFrameBufferIdx];
-
-	for (int y = 0; y < sh; y++)
-	{
-		uint32_t *row0 = fb + (y * scale) * this->width;
-		const uint32_t *in = src + y * sw;
-
-		for (int x = 0; x < sw; x++)
-		{
-			uint32_t v = in[x];
-			for (int k = 0; k < scale; k++)
-				row0[x * scale + k] = v;
-		}
-
-		for (int r = 1; r < scale; r++)
-			memcpy(row0 + r * this->width, row0, sizeof(uint32_t) * sw * scale);
-	}
-}
-
-// Smooth (bilinear) upscale by an integer factor. Avoids the blocky look of simply repeating pixels.
-static inline uint32_t lerpPx(uint32_t a, uint32_t b, uint32_t w) // w = 0..256 weight of b
-{
-	uint32_t rb = ((((a & 0x00FF00FFu) * (256u - w)) + ((b & 0x00FF00FFu) * w)) >> 8) & 0x00FF00FFu;
-	uint32_t g = ((((a & 0x0000FF00u) * (256u - w)) + ((b & 0x0000FF00u) * w)) >> 8) & 0x0000FF00u;
-	return 0x80000000u | rb | g;
-}
-
-void Scene2D::BlitSmooth(const uint32_t *src, int sw, int sh, int scale)
-{
-	if (scale < 1 || sw * scale > this->width || sh * scale > this->height)
-		return;
-
-	static uint32_t *hbuf = nullptr;
-	static int hcap = 0;
-	int dw = sw * scale, dh = sh * scale;
-	if (hcap < dw * sh)
-	{
-		free(hbuf);
-		hbuf = (uint32_t *)malloc(sizeof(uint32_t) * dw * sh);
-		hcap = hbuf ? dw * sh : 0;
-		if (!hbuf) return;
-	}
-	uint32_t *fb = (uint32_t *)this->frameBuffers[this->activeFrameBufferIdx];
-
-	// Per sub-pixel phase: which neighbour to blend with and how much.
-	int nb[8], wt[8];
-	for (int k = 0; k < scale && k < 8; k++)
-	{
-		float pos = (k + 0.5f) / scale - 0.5f;
-		nb[k] = pos < 0 ? -1 : 1;
-		wt[k] = (int)((pos < 0 ? -pos : pos) * 256.0f);
-	}
-
-	// Horizontal pass into hbuf.
-	for (int y = 0; y < sh; y++)
-	{
-		const uint32_t *in = src + y * sw;
-		uint32_t *out = hbuf + y * dw;
-		for (int x = 0; x < sw; x++)
-		{
-			uint32_t c = in[x];
-			for (int k = 0; k < scale; k++)
-			{
-				int xn = x + nb[k];
-				if (xn < 0) xn = 0;
-				if (xn >= sw) xn = sw - 1;
-				out[x * scale + k] = lerpPx(c, in[xn], wt[k]);
-			}
-		}
-	}
-	// Vertical pass straight into the frame buffer.
-	for (int y = 0; y < sh; y++)
-		for (int k = 0; k < scale; k++)
-		{
-			int yn = y + nb[k];
-			if (yn < 0) yn = 0;
-			if (yn >= sh) yn = sh - 1;
-			const uint32_t *r0 = hbuf + y * dw, *r1 = hbuf + yn * dw;
-			uint32_t *dst = fb + (y * scale + k) * this->width;
-			int w = wt[k];
-			for (int x = 0; x < dw; x++) dst[x] = lerpPx(r0[x], r1[x], w);
-		}
-}
