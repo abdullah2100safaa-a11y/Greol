@@ -74,6 +74,18 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("game/graphics.cpp")
+          src = p.read_text()
+          guard = "#ifndef isascii\n#define isascii(c) (((unsigned char)(c)) < 128)\n#endif"
+          if "#ifndef isascii" not in src:
+              if "#include <string>" in src:
+                  src = src.replace("#include <string>", guard + "\n\n#include <string>", 1)
+              else:
+                  src = guard + "\n\n" + src
+              p.write_text(src)
+          EOF
           make 2>&1 | tee build.log
 
       # --- 4. Check the result really exists ---
