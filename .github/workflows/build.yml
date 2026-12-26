@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out this project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y clang lld unzip
@@ -18,7 +18,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p dl toolchain
           gh release download --repo OpenOrbis/OpenOrbis-PS4-Toolchain --dir dl --pattern '*'
           ls -la dl
@@ -35,6 +35,7 @@ jobs:
 
       - name: Verify toolchain headers, stubs and tools
         run: |
+          set -euo pipefail
           TC="$OO_PS4_TOOLCHAIN"
           missing=0
           need() { if [ ! -e "$1" ]; then echo "::error::missing $1"; missing=1; fi; }
@@ -48,28 +49,4 @@ jobs:
           need "$TC/bin/linux/create-gp4"
           need "$TC/bin/linux/PkgTool.Core"
           for L in kernel SceVideoOut ScePad SceUserService c c++; do
-            if ! ls "$TC"/lib/lib$L.* >/dev/null 2>&1; then echo "::error::no library stub for -l$L in$TC/lib"; missing=1; fi
-          done
-          if [ $missing -ne 0 ]; then echo "--- lib folder ---"; ls "$TC/lib" | head -80; exit 1; fi
-          chmod +x "$TC"/bin/linux/* || true
-          echo "Toolchain looks complete."
-
-      - name: Prepare standalone game metadata
-        run: |
-          set -e
-          test -s sce_sys/icon0.png || { echo "::error::sce_sys/icon0.png is missing from this project"; exit 1; }
-          mkdir -p sce_sys/about
-          SPRX="$(find "$OO_PS4_TOOLCHAIN" -name right.sprx | head -n 1)"
-          if [ -z "$SPRX" ]; then
-            git clone --depth 1 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain samples-src
-            SPRX="samples-src/samples/piglet/sce_sys/about/right.sprx"
-          fi
-          test -s "$SPRX" || { echo "::error::right.sprx not found"; exit 1; }
-          cp "$SPRX" sce_sys/about/right.sprx
-          ls -la sce_sys sce_sys/about
-
-      - name: Build
-        run: |
-          set -o pipefail
-          rm -rf game/x64/Debug/*.o
-          cat <<'EOF' > /tmp/ps
+            
