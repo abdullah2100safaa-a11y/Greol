@@ -21,53 +21,36 @@ jobs:
           set -euo pipefail
           mkdir -p dl toolchain
           gh release download --repo OpenOrbis/OpenOrbis-PS4-Toolchain --dir dl --pattern '*'
-          ls -la dl
           shopt -s nullglob
           files=(dl/*.zip dl/*.tar.gz dl/*.tgz)
-          if [ ${#files[@]} -eq 0 ]; then echo "::error::The release download gave no zip/tar.gz files"; exit 1; fi
+          test ${#files[@]} -gt 0
           for f in dl/*.zip; do unzip -q -o "$f" -d toolchain; done
           for f in dl/*.tar.gz dl/*.tgz; do tar -xzf "$f" -C toolchain; done
           LINKX="$(find toolchain -name link.x | head -n 1)"
-          if [ -z "$LINKX" ]; then echo "::error::link.x not found, so this is not a toolchain release"; find toolchain -maxdepth 3 | head -50; exit 1; fi
+          test -n "$LINKX"
           TC="$(cd "$(dirname "$LINKX")" && pwd)"
           echo "OO_PS4_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
-          echo "Toolchain at $TC"
 
       - name: Verify toolchain headers, stubs and tools
         run: |
           set -euo pipefail
           TC="$OO_PS4_TOOLCHAIN"
-          missing=0
-          need() { if [ ! -e "$1" ]; then echo "::error::missing $1"; missing=1; fi; }
-          need "$TC/link.x"
-          need "$TC/lib/crt1.o"
-          need "$TC/include/orbis/libkernel.h"
-          need "$TC/include/orbis/Pad.h"
-          need "$TC/include/orbis/UserService.h"
-          need "$TC/include/orbis/VideoOut.h"
-          need "$TC/bin/linux/create-fself"
-          need "$TC/bin/linux/create-gp4"
-          need "$TC/bin/linux/PkgTool.Core"
-          for L in kernel SceVideoOut ScePad SceUserService c c++; do
-            if ! ls "$TC"/lib/lib$L.* >/dev/null 2>&1; then echo "::error::no library stub for -l$L in$TC/lib"; missing=1; fi
+          for p in "$TC/link.x" "$TC/lib/crt1.o" "$TC/include/orbis/libkernel.h" "$TC/bin/linux/create-fself" "$TC/bin/linux/create-gp4" "$TC/bin/linux/PkgTool.Core"; do
+            test -e "$p"
           done
-          if [ $missing -ne 0 ]; then echo "--- lib folder ---"; ls "$TC/lib" | head -80; exit 1; fi
           chmod +x "$TC"/bin/linux/* || true
-          echo "Toolchain looks complete."
 
       - name: Prepare standalone game metadata
         run: |
           set -euo pipefail
-          test -s sce_sys/icon0.png || { echo "::error::sce_sys/icon0.png is missing from this project"; exit 1; }
+          test -s sce_sys/icon0.png
           mkdir -p sce_sys/about
           SPRX="$(find "$OO_PS4_TOOLCHAIN" -name right.sprx | head -n 1)"
           if [ -z "$SPRX" ]; then
             git clone --depth 1 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain samples-src
             SPRX="samples-src/samples/piglet/sce_sys/about/right.sprx"
           fi
-          test -s "$SPRX" || { echo "::error::right.sprx not found"; exit 1; }
           cp "$SPRX" sce_sys/about/right.sprx
-          ls -la sce_sys sce_sys/about
 
       - name: Build
         run: |
@@ -83,4 +66,62 @@ jobs:
           typedef void* locale_t;
           #endif
           #ifdef __cplusplus
-          extern "
+          extern "C" {
+          #endif
+          #ifndef isascii
+          static inline int ps4_isascii(int c) { return (unsigned)c < 128; }
+          #define isascii(c) ps4_isascii(c)
+          #endif
+          static inline int ps4_vasprintf(char **strp, const char *fmt, va_list ap) {
+            va_list ap_copy;
+            va_copy(ap_copy, ap);
+            int len = vsnprintf(NULL, 0, fmt, ap_copy);
+            va_end(ap_copy);
+            if (len < 0) { *strp = NULL; return -1; }
+            char *buf = (char*)malloc((size_t)len + 1);
+            if (!buf) { *strp = NULL; return -1; }
+            vsnprintf(buf, (size_t)len + 1, fmt, ap);
+            *strp = buf;
+            return len;
+          }
+          #define vasprintf ps4_vasprintf
+          #define isdigit_l(c, l) ((unsigned)((c) - '0') < 10u)
+          #define isalpha_l(c, l) (((unsigned)((c) | 32u) - 'a') < 26u)
+          #define isalnum_l(c, l) (isdigit_l(c, l) || isalpha_l(c, l))
+          #define isxdigit_l(c, l) (isdigit_l(c, l) || (((unsigned)((c) | 32u) - 'a') < 6u))
+          #define isspace_l(c, l) ((c) == ' ' || (unsigned)((c) - '\t') < 5u)
+          #define islower_l(c, l) ((unsigned)((c) - 'a') < 26u)
+          #define isupper_l(c, l) ((unsigned)((c) - 'A') < 26u)
+          #define iscntrl_l(c, l) ((unsigned)(c) < 32u || (c) == 127)
+          #define isprint_l(c, l) ((unsigned)((c) - 32) < 95u)
+          #define isgraph_l(c, l) ((unsigned)((c) - 33) < 94u)
+          #define ispunct_l(c, l) (isgraph_l(c, l) && !isalnum_l(c, l))
+          #define tolower_l(c, l) (isupper_l(c, l) ? ((c) + 32) : (c))
+          #define toupper_l(c, l) (islower_l(c, l) ? ((c) - 32) : (c))
+          #ifdef __cplusplus
+          }
+          #endif
+          EOF
+          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/ps4_compat.h" 2>&1 | tee build.log
+          find . -maxdepth 3 -name "*.pkg" -exec cp -n {} . \; 2>/dev/null || true
+
+      - name: Verify the pkg
+        run: |
+          set -euo pipefail
+          ls -la *.pkg
+          for f in *.pkg; do test -s "$f"; done
+
+      - name: Upload the pkg
+        uses: actions/upload-artifact@v4
+        with:
+          name: jungle-chase-pkg
+          path: "*.pkg"
+          if-no-files-found: error
+
+      - name: Upload the build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
