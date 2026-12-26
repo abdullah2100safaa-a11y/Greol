@@ -2,11 +2,6 @@
 #include <string.h>
 #include <stdio.h>
 #include <errno.h>
-#include <ctype.h>
-
-#ifndef isascii
-#define isascii(c) (((unsigned char)(c)) < 128)
-#endif
 
 #include <string>
 
@@ -217,27 +212,5 @@ bool Scene2D::InitFont(FT_Face *face, const char *fontPath, int fontSize)
 	int rc;
 	
 	rc = FT_New_Face(this->ftLib, fontPath, 0, face);
-	
-	if(rc < 0)
-		return false;
-
-	rc = FT_Set_Pixel_Sizes(*face, 0, fontSize);
-	
-	if(rc < 0)
-		return false;
-	
-	return true;
-}
-#endif
-
-void Scene2D::FrameBufferFill(Color color)
-{
-	DrawRectangle(0, 0, this->width, this->height, color);
-}
-
-void Scene2D::DrawPixel(int x, int y, Color color)
-{
-	// Get pixel location based on pitch
-	int pixel = (y * this->width) + x;
 	
 	
