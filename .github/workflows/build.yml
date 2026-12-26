@@ -14,7 +14,6 @@ jobs:
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y clang lld unzip
 
-      # --- 1. Toolchain: ONLY the official release (it carries the headers, lib stubs and tools together) ---
       - name: Download the OpenOrbis toolchain release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,7 +33,6 @@ jobs:
           echo "OO_PS4_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
           echo "Toolchain at $TC"
 
-      # --- 2. Check the toolchain is complete and clean before building anything ---
       - name: Verify toolchain headers, stubs and tools
         run: |
           TC="$OO_PS4_TOOLCHAIN"
@@ -50,13 +48,12 @@ jobs:
           need "$TC/bin/linux/create-gp4"
           need "$TC/bin/linux/PkgTool.Core"
           for L in kernel SceVideoOut ScePad SceUserService c c++; do
-            if ! ls "$TC"/lib/lib$L.* >/dev/null 2>&1; then echo "::error::no library stub for -l$L in $TC/lib"; missing=1; fi
+            if ! ls "$TC"/lib/lib$L.* >/dev/null 2>&1; then echo "::error::no library stub for -l$L in$TC/lib"; missing=1; fi
           done
           if [ $missing -ne 0 ]; then echo "--- lib folder ---"; ls "$TC/lib" | head -80; exit 1; fi
           chmod +x "$TC"/bin/linux/* || true
           echo "Toolchain looks complete."
 
-      # --- 3. Game metadata: our own icon (committed in sce_sys/), plus the about module from the official repo ---
       - name: Prepare standalone game metadata
         run: |
           set -e
@@ -75,44 +72,4 @@ jobs:
         run: |
           set -o pipefail
           rm -rf game/x64/Debug/*.o
-          cat <<'EOF' > /tmp/ps4_compat.h
-          #pragma once
-          #ifndef _LOCALE_T_DEFINED
-          #define _LOCALE_T_DEFINED
-          typedef void* locale_t;
-          #endif
-          #ifdef __cplusplus
-          extern "C" {
-          #endif
-          #ifndef isascii
-          static inline int ps4_isascii(int c) { return (unsigned)c < 128; }
-          #define isascii(c) ps4_isascii(c)
-          #endif
-          #ifdef __cplusplus
-          }
-          #endif
-          EOF
-          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/ps4_compat.h" 2>&1 | tee build.log
-
-      # --- 4. Check the result really exists ---
-      - name: Verify the pkg
-        run: |
-          set -e
-          ls -la *.pkg || { echo "::error::make finished but no .pkg was produced"; exit 1; }
-          for f in *.pkg; do test -s "$f" || { echo "::error::$f is empty"; exit 1; }; done
-          echo "PKG OK:"; ls -la *.pkg
-
-      - name: Upload the pkg
-        uses: actions/upload-artifact@v4
-        with:
-          name: jungle-chase-pkg
-          path: "*.pkg"
-          if-no-files-found: error
-
-      - name: Upload the build log (always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
-          if-no-files-found: ignore
+          cat <<'EOF' > /tmp/ps
