@@ -93,16 +93,3 @@ jobs:
             size_t r = wcsrtombs(dst, src, len, ps);
             if (r == (size_t)-1) {
               const wchar_t *p = *src;
-              size_t out = 0;
-              while (*p && (!dst || out < len)) {
-                if (dst) dst[out] = (*p < 128) ? (char)*p : '?';
-                out++;
-                p++;
-              }
-              if (dst && out < len) dst[out] = '\0';
-              *src = (*p == L'\0') ? NULL : p;
-              return out;
-            }
-            return r;
-          }
-          static inline size_t ps4_mbsnrtowcs(wchar_t *dst,
