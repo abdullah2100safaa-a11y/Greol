@@ -179,19 +179,19 @@ jobs:
           }
           EOF
           make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1 -nostdinc++ -isystem /tmp/ps4_ov/c++/v1 -isystem $TC/include/c++/v1 -include /tmp/ps4_compat.h" 2>&1 | tee build.log
-          find . -maxdepth 5 -name "*.pkg" -exec cp -f {} . \; 2>/dev/null || true
 
       - name: Verify the pkg
         run: |
           set -euo pipefail
-          ls -la *.pkg
-          for f in *.pkg; do test -s "$f"; done
+          PKG=IV0000-JNGL00001_00-JUNGLECHASE00000.pkg
+          test -s "$PKG"
+          ls -lh "$PKG"
 
       - name: Upload the pkg
         uses: actions/upload-artifact@v4
         with:
           name: jungle-chase-pkg
-          path: "*.pkg"
+          path: "IV0000-JNGL00001_00-JUNGLECHASE00000.pkg"
           if-no-files-found: error
 
       - name: Upload the build log (always)
