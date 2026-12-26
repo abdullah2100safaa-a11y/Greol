@@ -77,6 +77,10 @@ jobs:
           rm -rf game/x64/Debug/*.o
           cat <<'EOF' > /tmp/ps4_compat.h
           #pragma once
+          #ifndef _LOCALE_T_DEFINED
+          #define _LOCALE_T_DEFINED
+          typedef void* locale_t;
+          #endif
           #ifdef __cplusplus
           extern "C" {
           #endif
