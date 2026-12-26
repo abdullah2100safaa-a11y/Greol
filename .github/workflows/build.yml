@@ -74,28 +74,8 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          python3 - <<'EOF'
-          from pathlib import Path
-          p = Path("game/graphics.cpp")
-          src = p.read_text()
-          guard = "#ifndef isascii\n#define isascii(c) (((unsigned char)(c)) < 128)\n#endif"
-          if "#ifndef isascii" not in src:
-              if "#include <string>" in src:
-                  src = src.replace("#include <string>", guard + "\n\n#include <string>", 1)
-              else:
-                  src = guard + "\n\n" + src
-              p.write_text(src)
-          EOF
-
-          cat <<'EOF' > /tmp/locale_t_fix.h
-          #ifndef _LOCALE_T_DEFINED
-          #define _LOCALE_T_DEFINED
-          typedef void* locale_t;
-          #endif
-          EOF
-
-          export CXXFLAGS="${CXXFLAGS:-} -D_LIBCPP_HAS_NO_LOCALIZATION=1 -include /tmp/locale_t_fix.h"
-          make CXXFLAGS="$CXXFLAGS" 2>&1 | tee build.log
+          rm -rf game/x64/Debug/*.o
+          make EXTRAFLAGS="-D_LIBCPP_HAS_NO_LOCALIZATION=1" 2>&1 | tee build.log
 
       # --- 4. Check the result really exists ---
       - name: Verify the pkg
